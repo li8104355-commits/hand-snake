@@ -1,0 +1,1638 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>手势贪吃蛇 · 稳定识别版</title>
+    <style>
+        :root {
+            --bg: #1a1a2e;
+            --surface: #16213e;
+            --accent: #0f3460;
+            --gold: #e8b44b;
+            --snake-head: #4eff4e;
+            --text: #e0e0e0;
+        }
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        body {
+            background: var(--bg);
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            font-family: 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+            user-select: none;
+            -webkit-user-select: none;
+        }
+        .game-wrapper {
+            position: relative;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 14px;
+        }
+        .game-header {
+            display: flex;
+            align-items: center;
+            gap: 16px;
+            width: 100%;
+            max-width: 640px;
+            justify-content: space-between;
+            padding: 0 6px;
+            flex-wrap: wrap;
+        }
+        .game-title {
+            font-size: 1.5rem;
+            font-weight: 700;
+            color: var(--gold);
+            letter-spacing: 2px;
+            display: flex;
+            align-items: center;
+            gap: 6px;
+        }
+        .score-display {
+            background: var(--surface);
+            color: #fff;
+            padding: 10px 18px;
+            border-radius: 30px;
+            font-size: 1rem;
+            font-weight: 600;
+            letter-spacing: 1px;
+            border: 2px solid var(--accent);
+            min-width: 110px;
+            text-align: center;
+            transition: all 0.3s;
+            position: relative;
+        }
+        .score-display.pulse {
+            animation: scorePulse 0.4s ease-out;
+            border-color: var(--gold);
+        }
+        @keyframes scorePulse {
+            0%,
+            100% {
+                transform: scale(1);
+            }
+            50% {
+                transform: scale(1.12);
+                box-shadow: 0 0 24px rgba(232, 180, 75, 0.6);
+            }
+        }
+
+        /* 分数上浮动画 */
+        .score-pop {
+            position: absolute;
+            left: 50%;
+            top: -10px;
+            transform: translateX(-50%);
+            color: #ffcc00;
+            font-size: 1.2rem;
+            font-weight: 700;
+            animation: popUp 0.6s ease-out forwards;
+            pointer-events: none;
+            z-index: 10;
+            white-space: nowrap;
+        }
+        @keyframes popUp {
+            0% {
+                opacity: 1;
+                transform: translateX(-50%) translateY(0) scale(1);
+            }
+            60% {
+                opacity: 0.8;
+                transform: translateX(-50%) translateY(-20px) scale(1.5);
+            }
+            100% {
+                opacity: 0;
+                transform: translateX(-50%) translateY(-35px) scale(1.2);
+            }
+        }
+
+        /* ========== 游戏区：画布 + 预览窗横向并排 ========== */
+        .game-area {
+            display: flex;
+            gap: 14px;
+            align-items: center;
+            justify-content: center;
+            flex-wrap: wrap;
+        }
+        .canvas-container {
+            position: relative;
+            border-radius: 16px;
+            overflow: hidden;
+            box-shadow: 0 8px 40px rgba(0, 0, 0, 0.5), 0 0 0 3px var(--accent);
+            width: 640px;
+            height: 440px;
+            background: #0d1117;
+            flex-shrink: 0;
+            transition: box-shadow 0.3s;
+        }
+        #gameCanvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+            background: #0d1117;
+        }
+
+        /* 震动动画 */
+        .shake {
+            animation: shake 0.3s ease-in-out;
+        }
+        @keyframes shake {
+            0%,
+            100% {
+                transform: translate(0);
+            }
+            15% {
+                transform: translate(-6px, 4px);
+            }
+            30% {
+                transform: translate(6px, -4px);
+            }
+            45% {
+                transform: translate(-4px, 6px);
+            }
+            60% {
+                transform: translate(4px, -6px);
+            }
+            75% {
+                transform: translate(-2px, 3px);
+            }
+            90% {
+                transform: translate(2px, -3px);
+            }
+        }
+        /* 红色边框闪烁 */
+        .red-flash {
+            box-shadow: 0 0 0 5px #ff3333 !important;
+            animation: redFlash 0.25s ease-in-out 3;
+        }
+        @keyframes redFlash {
+            0%,
+            100% {
+                box-shadow: 0 0 0 5px #ff3333;
+            }
+            50% {
+                box-shadow: 0 0 0 12px #ff0000, 0 0 20px rgba(255, 0, 0, 0.5);
+            }
+        }
+
+        /* ========== 摄像头预览窗 ========== */
+        .camera-pip {
+            position: relative;
+            width: 150px;
+            height: 112px;
+            border-radius: 14px;
+            overflow: hidden;
+            border: 3px solid rgba(0, 0, 0, 0.55);
+            box-shadow: 0 6px 24px rgba(0, 0, 0, 0.6), 0 0 0 1px rgba(255, 255, 255, 0.15) inset;
+            background: #000;
+            transition: all 0.3s;
+            flex-shrink: 0;
+            align-self: center;
+        }
+        .camera-pip:hover {
+            border-color: rgba(232, 180, 75, 0.7);
+            box-shadow: 0 8px 30px rgba(0, 0, 0, 0.7), 0 0 0 1px rgba(255, 255, 255, 0.25) inset;
+            transform: scale(1.03);
+        }
+        .camera-pip video {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+            display: block;
+            transform: scaleX(-1);
+            position: absolute;
+            top: 0;
+            left: 0;
+            z-index: 1;
+        }
+        .camera-pip .skeleton-overlay {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            z-index: 3;
+            pointer-events: none;
+            transform: scaleX(-1);
+        }
+        .camera-pip::after {
+            content: '📷 指尖追踪';
+            position: absolute;
+            top: 5px;
+            left: 7px;
+            font-size: 9px;
+            color: #fff;
+            background: rgba(0, 0, 0, 0.6);
+            padding: 2px 7px;
+            border-radius: 10px;
+            pointer-events: none;
+            z-index: 5;
+            letter-spacing: 0.5px;
+        }
+
+        .overlay {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            background: rgba(0, 0, 0, 0.75);
+            z-index: 20;
+            backdrop-filter: blur(4px);
+            border-radius: 16px;
+            transition: opacity 0.4s;
+            gap: 16px;
+        }
+        .overlay-title {
+            color: #fff;
+            font-size: 1.3rem;
+            font-weight: 600;
+            letter-spacing: 2px;
+            text-align: center;
+        }
+        .diff-buttons {
+            display: flex;
+            gap: 20px;
+            flex-wrap: wrap;
+            justify-content: center;
+        }
+        .diff-btn {
+            border: none;
+            color: #fff;
+            font-size: 1.3rem;
+            font-weight: bold;
+            padding: 14px 36px;
+            border-radius: 50px;
+            cursor: pointer;
+            letter-spacing: 2px;
+            transition: transform 0.2s, box-shadow 0.2s;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+        .diff-btn.easy {
+            background: linear-gradient(135deg, #43e97b, #38f9d7);
+            box-shadow: 0 8px 24px rgba(67, 233, 123, 0.45);
+        }
+        .diff-btn.easy:hover {
+            transform: scale(1.06);
+            box-shadow: 0 12px 32px rgba(67, 233, 123, 0.65);
+        }
+        .diff-btn.normal {
+            background: linear-gradient(135deg, #f5af19, #f12711);
+            box-shadow: 0 8px 24px rgba(245, 175, 25, 0.45);
+        }
+        .diff-btn.normal:hover {
+            transform: scale(1.06);
+            box-shadow: 0 12px 32px rgba(245, 175, 25, 0.65);
+        }
+        .diff-btn:active {
+            transform: scale(0.96);
+        }
+        .start-btn {
+            background: linear-gradient(135deg, #667eea, #764ba2);
+            border: none;
+            color: #fff;
+            font-size: 1.5rem;
+            font-weight: bold;
+            padding: 14px 44px;
+            border-radius: 50px;
+            cursor: pointer;
+            box-shadow: 0 8px 24px rgba(102, 126, 234, 0.5);
+            letter-spacing: 2px;
+            transition: transform 0.2s, box-shadow 0.2s;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+        .start-btn:hover {
+            transform: scale(1.05);
+            box-shadow: 0 12px 32px rgba(102, 126, 234, 0.7);
+        }
+        .start-btn:active {
+            transform: scale(0.98);
+        }
+        .loading-text {
+            color: #ccc;
+            font-size: 0.9rem;
+            text-align: center;
+            letter-spacing: 1px;
+        }
+        .status-indicator {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            font-size: 0.85rem;
+            color: #aaa;
+            white-space: nowrap;
+        }
+        .status-dot {
+            width: 9px;
+            height: 9px;
+            border-radius: 50%;
+            background: #ff4444;
+            flex-shrink: 0;
+            transition: background 0.3s;
+        }
+        .status-dot.active {
+            background: #4eff4e;
+            box-shadow: 0 0 8px rgba(78, 255, 78, 0.6);
+        }
+        .status-dot.warning {
+            background: #ffaa00;
+            box-shadow: 0 0 8px rgba(255, 170, 0, 0.6);
+        }
+        .hint-text {
+            color: #777;
+            font-size: 0.8rem;
+            letter-spacing: 1px;
+            text-align: center;
+        }
+        .hidden {
+            display: none !important;
+        }
+        .difficulty-badge {
+            display: inline-block;
+            padding: 4px 12px;
+            border-radius: 20px;
+            font-size: 0.75rem;
+            font-weight: 700;
+            letter-spacing: 1px;
+            margin-left: 4px;
+        }
+        .difficulty-badge.easy-badge {
+            background: #38f9d7;
+            color: #0a2a1a;
+        }
+        .difficulty-badge.normal-badge {
+            background: #f12711;
+            color: #fff;
+        }
+        .high-score-display {
+            background: var(--surface);
+            color: #ffcc00;
+            padding: 6px 14px;
+            border-radius: 20px;
+            font-size: 0.75rem;
+            font-weight: 600;
+            border: 1px solid rgba(255, 204, 0, 0.4);
+            white-space: nowrap;
+            margin-left: 6px;
+        }
+        /* ========== 控制按钮栏 ========== */
+        .control-bar {
+            display: flex;
+            gap: 16px;
+            width: 100%;
+            max-width: 640px;
+            justify-content: center;
+            padding: 0 6px;
+        }
+        .ctrl-btn {
+            border: 2px solid var(--accent);
+            background: var(--surface);
+            color: #ccc;
+            font-size: 0.9rem;
+            font-weight: 600;
+            padding: 10px 22px;
+            border-radius: 30px;
+            cursor: pointer;
+            letter-spacing: 1px;
+            transition: all 0.25s;
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            white-space: nowrap;
+        }
+        .ctrl-btn:hover:not(:disabled) {
+            transform: scale(1.04);
+            border-color: #667eea;
+            color: #fff;
+            box-shadow: 0 4px 16px rgba(102, 126, 234, 0.35);
+        }
+        .ctrl-btn:active:not(:disabled) {
+            transform: scale(0.97);
+        }
+        .ctrl-btn:disabled {
+            opacity: 0.4;
+            cursor: not-allowed;
+        }
+        .ctrl-btn.pause-btn.paused-state {
+            border-color: #38f9d7;
+            color: #38f9d7;
+            box-shadow: 0 0 12px rgba(56, 249, 215, 0.3);
+        }
+        .ctrl-btn.end-btn:hover:not(:disabled) {
+            border-color: #f12711;
+            box-shadow: 0 4px 16px rgba(241, 39, 17, 0.35);
+        }
+        /* ========== 确认弹窗 ========== */
+        .confirm-dialog-overlay {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            background: rgba(0, 0, 0, 0.8);
+            z-index: 30;
+            border-radius: 16px;
+            backdrop-filter: blur(6px);
+            transition: opacity 0.3s;
+        }
+        .confirm-dialog {
+            background: var(--surface);
+            border: 2px solid var(--accent);
+            border-radius: 16px;
+            padding: 28px 32px;
+            text-align: center;
+            box-shadow: 0 12px 40px rgba(0, 0, 0, 0.6);
+            max-width: 340px;
+            width: 90%;
+        }
+        .confirm-dialog .confirm-title {
+            color: #ff8888;
+            font-size: 1.3rem;
+            font-weight: 700;
+            letter-spacing: 2px;
+            margin-bottom: 8px;
+        }
+        .confirm-dialog .confirm-desc {
+            color: #aaa;
+            font-size: 0.85rem;
+            margin-bottom: 20px;
+            line-height: 1.5;
+        }
+        .confirm-dialog .confirm-buttons {
+            display: flex;
+            gap: 14px;
+            justify-content: center;
+        }
+        .confirm-btn {
+            border: none;
+            color: #fff;
+            font-size: 0.95rem;
+            font-weight: 600;
+            padding: 10px 28px;
+            border-radius: 25px;
+            cursor: pointer;
+            letter-spacing: 1px;
+            transition: transform 0.2s, box-shadow 0.2s;
+        }
+        .confirm-btn:hover {
+            transform: scale(1.04);
+        }
+        .confirm-btn.confirm-yes {
+            background: linear-gradient(135deg, #f12711, #c01c0e);
+            box-shadow: 0 4px 16px rgba(241, 39, 17, 0.4);
+        }
+        .confirm-btn.confirm-no {
+            background: var(--accent);
+            box-shadow: 0 4px 12px rgba(15, 52, 96, 0.5);
+        }
+        /* ========== 暂停画布覆盖层 ========== */
+        .pause-canvas-overlay {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            color: #38f9d7;
+            font-size: 2rem;
+            font-weight: 700;
+            letter-spacing: 4px;
+            text-shadow: 0 0 20px rgba(56, 249, 215, 0.6);
+            pointer-events: none;
+            z-index: 15;
+            transition: opacity 0.3s;
+        }
+
+        /* ========== 游戏结束结算弹窗 ========== */
+        .gameover-overlay {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            background: rgba(0, 0, 0, 0.85);
+            z-index: 35;
+            border-radius: 16px;
+            backdrop-filter: blur(8px);
+            gap: 16px;
+            color: #fff;
+        }
+        .gameover-overlay .go-title {
+            font-size: 2.5rem;
+            font-weight: 700;
+            color: #ff5555;
+            text-shadow: 0 0 20px rgba(255, 50, 50, 0.6);
+            letter-spacing: 3px;
+        }
+        .gameover-overlay .go-detail {
+            font-size: 0.95rem;
+            color: #ccc;
+            text-align: center;
+            line-height: 1.8;
+        }
+        .gameover-overlay .go-detail span {
+            color: #ffcc00;
+            font-weight: 700;
+        }
+        .gameover-overlay .go-buttons {
+            display: flex;
+            gap: 16px;
+            flex-wrap: wrap;
+            justify-content: center;
+        }
+        .gameover-overlay .go-btn {
+            border: none;
+            color: #fff;
+            font-size: 1rem;
+            font-weight: 600;
+            padding: 12px 32px;
+            border-radius: 30px;
+            cursor: pointer;
+            letter-spacing: 1px;
+            transition: transform 0.2s, box-shadow 0.2s;
+        }
+        .gameover-overlay .go-btn:hover {
+            transform: scale(1.05);
+        }
+        .gameover-overlay .go-btn.retry {
+            background: linear-gradient(135deg, #667eea, #764ba2);
+            box-shadow: 0 6px 18px rgba(102, 126, 234, 0.5);
+        }
+        .gameover-overlay .go-btn.back {
+            background: rgba(255, 255, 255, 0.15);
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
+        }
+    </style>
+</head>
+<body>
+    <div class="game-wrapper">
+        <div class="game-header">
+            <div class="game-title">
+                <span>🐍</span> 手势贪吃蛇
+                <span class="difficulty-badge" id="difficultyBadge" style="display:none;"></span>
+            </div>
+            <div class="score-display" id="scoreDisplay">
+                🍎 得分：<strong>0</strong>
+            </div>
+            <span class="high-score-display" id="highScoreDisplay">🏆 最高分：0</span>
+            <div class="status-indicator">
+                <span class="status-dot" id="statusDot"></span>
+                <span id="statusText">等待开始</span>
+            </div>
+        </div>
+
+        <!-- 游戏区：画布 + 预览窗横向并排 -->
+        <div class="game-area">
+            <div class="canvas-container" id="canvasContainer">
+                <canvas id="gameCanvas"></canvas>
+                <!-- 难度选择覆盖层 -->
+                <div class="overlay" id="difficultyOverlay">
+                    <div class="overlay-title">🎯 选择难度</div>
+                    <div class="diff-buttons">
+                        <button class="diff-btn easy" id="btnEasy">🟢 简 单</button>
+                        <button class="diff-btn normal" id="btnNormal">🔴 普 通</button>
+                    </div>
+                    <div style="color:#aaa;font-size:0.75rem;text-align:center;max-width:300px;line-height:1.4;">
+                        简单：慢速 + 穿墙环绕<br>普通：标准速度 + 撞墙结束
+                    </div>
+                </div>
+                <!-- 开始按钮覆盖层 -->
+                <div class="overlay hidden" id="startOverlay">
+                    <div style="text-align: center;">
+                        <button class="start-btn" id="startGameBtn">▶ 开始游戏</button>
+                        <div class="loading-text" id="loadingText"></div>
+                    </div>
+                </div>
+                <!-- 暂停文字覆盖层 -->
+                <div class="pause-canvas-overlay hidden" id="pauseCanvasOverlay">⏸ 暂停中</div>
+                <!-- 手动结束确认弹窗 -->
+                <div class="confirm-dialog-overlay hidden" id="confirmDialog">
+                    <div class="confirm-dialog">
+                        <div class="confirm-title">⚠️ 确认结束游戏</div>
+                        <div class="confirm-desc">当前对局的得分将会丢失，<br>确定要结束游戏并返回难度选择吗？</div>
+                        <div class="confirm-buttons">
+                            <button class="confirm-btn confirm-yes" id="confirmYesBtn">确认结束</button>
+                            <button class="confirm-btn confirm-no" id="confirmNoBtn">取消</button>
+                        </div>
+                    </div>
+                </div>
+                <!-- 游戏结束结算弹窗 -->
+                <div class="gameover-overlay hidden" id="gameoverOverlay">
+                    <div class="go-title">游 戏 结 束</div>
+                    <div class="go-detail" id="goDetail">
+                        得分：<span>0</span> 🍎<br>
+                        难度：<span>--</span><br>
+                        游玩时长：<span>00:00</span><br>
+                        历史最高分：<span>0</span>
+                    </div>
+                    <div class="go-buttons">
+                        <button class="go-btn retry" id="goRetryBtn">再来一局</button>
+                        <button class="go-btn back" id="goBackBtn">返回难度选择</button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 摄像头预览窗：右侧并排 -->
+            <div class="camera-pip" id="cameraPip">
+                <video id="camVideo" autoplay playsinline muted></video>
+                <canvas class="skeleton-overlay" id="skeletonCanvas" width="150" height="112"></canvas>
+            </div>
+        </div>
+
+        <div class="control-bar" id="controlBar">
+            <button class="ctrl-btn pause-btn" id="pauseBtn" disabled>
+                ⏯️ 暂停游戏
+            </button>
+            <button class="ctrl-btn end-btn" id="manualEndBtn" disabled>
+                ⏹️ 手动结束
+            </button>
+        </div>
+
+        <div class="hint-text">
+            💡 食指触碰方位标记点控制方向 &nbsp;|&nbsp; 方向键备用
+        </div>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4.1675469240/hands.js" crossorigin="anonymous">
+    </script>
+
+    <script type="module">
+        // ==================== DOM ====================
+        const gameCanvas = document.getElementById('gameCanvas');
+        const ctx = gameCanvas.getContext('2d');
+        const camVideo = document.getElementById('camVideo');
+        const skeletonCanvas = document.getElementById('skeletonCanvas');
+        const skCtx = skeletonCanvas.getContext('2d');
+        const scoreDisplay = document.getElementById('scoreDisplay');
+        const statusDot = document.getElementById('statusDot');
+        const statusText = document.getElementById('statusText');
+        const difficultyOverlay = document.getElementById('difficultyOverlay');
+        const startOverlay = document.getElementById('startOverlay');
+        const startBtn = document.getElementById('startGameBtn');
+        const loadingText = document.getElementById('loadingText');
+        const btnEasy = document.getElementById('btnEasy');
+        const btnNormal = document.getElementById('btnNormal');
+        const difficultyBadge = document.getElementById('difficultyBadge');
+        const pauseBtn = document.getElementById('pauseBtn');
+        const manualEndBtn = document.getElementById('manualEndBtn');
+        const confirmDialog = document.getElementById('confirmDialog');
+        const confirmYesBtn = document.getElementById('confirmYesBtn');
+        const confirmNoBtn = document.getElementById('confirmNoBtn');
+        const pauseCanvasOverlay = document.getElementById('pauseCanvasOverlay');
+        const canvasContainer = document.getElementById('canvasContainer');
+        const gameoverOverlay = document.getElementById('gameoverOverlay');
+        const goDetail = document.getElementById('goDetail');
+        const goRetryBtn = document.getElementById('goRetryBtn');
+        const goBackBtn = document.getElementById('goBackBtn');
+        const highScoreDisplay = document.getElementById('highScoreDisplay');
+
+        // ==================== 游戏常量 ====================
+        const CANVAS_WIDTH = 640;
+        const CANVAS_HEIGHT = 440;
+        const CELL_SIZE = 20;
+        const COLS = CANVAS_WIDTH / CELL_SIZE;
+        const ROWS = CANVAS_HEIGHT / CELL_SIZE;
+        const BASE_SPEED_EASY = 260;
+        const BASE_SPEED_NORMAL = 150;
+        const GESTURE_START_DELAY = 300;
+        const MARKER_THRESHOLD = 0.17;
+        const TRIGGER_COOLDOWN_FRAMES = 6;
+        const EAT_PARTICLE_COUNT = 15;
+        // 普通模式下食物生成的边界偏移量（远离四周4格）
+        const FOOD_BOUNDARY_OFFSET = 4;
+
+        gameCanvas.width = CANVAS_WIDTH;
+        gameCanvas.height = CANVAS_HEIGHT;
+
+        // ==================== 4个方位标记点（原始坐标空间） ====================
+        const MARKERS = [
+            { x: 0.5, y: 0.1, dir: { dx: 0, dy: -1 }, label: '上' },
+            { x: 0.5, y: 0.9, dir: { dx: 0, dy: 1 }, label: '下' },
+            { x: 0.9, y: 0.5, dir: { dx: -1, dy: 0 }, label: '左' },
+            { x: 0.1, y: 0.5, dir: { dx: 1, dy: 0 }, label: '右' }
+        ];
+
+        // ==================== 游戏状态 ====================
+        let snake = [];
+        let food = { x: 0, y: 0 };
+        let direction = { dx: 1, dy: 0 };
+        let nextDirection = { dx: 1, dy: 0 };
+        let score = 0;
+        let gameRunning = false;
+        let gameLoopId = null;
+        let gameOverFlag = false;
+        let gameFrozen = true;
+        let gamePaused = false;
+        let gestureEnabled = false;
+        let freezeTimerId = null;
+        let startupIgnoreCounter = 0;
+        let difficulty = null;
+        let currentSpeed = BASE_SPEED_NORMAL;
+
+        // ==================== 手势状态 ====================
+        let handDetected = false;
+        let indexTipX = 0.5,
+            indexTipY = 0.5;
+        let targetDirection = null;
+        let lastTargetDir = null;
+        let directionDebounceCount = 0;
+        let triggerCooldown = 0;
+
+        let cameraReady = false;
+        let modelReady = false;
+        let frameProcessing = false;
+
+        // ==================== 粒子系统 & 游玩时间 ====================
+        let particles = [];
+        let gameStartTime = null;
+
+        // ==================== localStorage 读写 ====================
+        function loadHighScore() {
+            const data = JSON.parse(localStorage.getItem('snakeGameData') || '{}');
+            return data.highScore || 0;
+        }
+        function saveGameData(scoreVal, diff, duration) {
+            const prev = loadHighScore();
+            const newHigh = Math.max(prev, scoreVal);
+            localStorage.setItem('snakeGameData', JSON.stringify({
+                highScore: newHigh,
+                lastScore: scoreVal,
+                lastDifficulty: diff,
+                lastDuration: duration,
+                lastPlayed: new Date().toISOString()
+            }));
+            return newHigh;
+        }
+        function updateHighScoreDisplay() {
+            highScoreDisplay.textContent = '🏆 最高分：' + loadHighScore();
+        }
+
+        // ==================== 游戏逻辑 ====================
+        function initSnake() {
+            snake = [];
+            const startX = Math.floor(COLS / 2);
+            const startY = Math.floor(ROWS / 2);
+            for (let i = 0; i < 3; i++) {
+                snake.push({ x: startX - i, y: startY });
+            }
+            direction = { dx: 1, dy: 0 };
+            nextDirection = { dx: 1, dy: 0 };
+        }
+
+        // ★ 修改：根据难度决定食物生成范围，普通模式避开边界4格
+        function spawnFood() {
+            let minCol, maxCol, minRow, maxRow;
+
+            if (difficulty === 'easy') {
+                // 简单模式：全范围生成
+                minCol = 0;
+                maxCol = COLS - 1;
+                minRow = 0;
+                maxRow = ROWS - 1;
+            } else {
+                // 普通模式：避开边界4格
+                minCol = FOOD_BOUNDARY_OFFSET;
+                maxCol = COLS - 1 - FOOD_BOUNDARY_OFFSET;
+                minRow = FOOD_BOUNDARY_OFFSET;
+                maxRow = ROWS - 1 - FOOD_BOUNDARY_OFFSET;
+            }
+
+            const maxAttempts = (maxCol - minCol + 1) * (maxRow - minRow + 1);
+            for (let attempt = 0; attempt < maxAttempts; attempt++) {
+                const fx = minCol + Math.floor(Math.random() * (maxCol - minCol + 1));
+                const fy = minRow + Math.floor(Math.random() * (maxRow - minRow + 1));
+                if (!snake.some(seg => seg.x === fx && seg.y === fy)) {
+                    food = { x: fx, y: fy };
+                    return;
+                }
+            }
+            // 极端情况兜底
+            food = {
+                x: minCol + Math.floor(Math.random() * (maxCol - minCol + 1)),
+                y: minRow + Math.floor(Math.random() * (maxRow - minRow + 1))
+            };
+        }
+
+        function spawnEatParticles(gx, gy) {
+            const cx = gx * CELL_SIZE + CELL_SIZE / 2;
+            const cy = gy * CELL_SIZE + CELL_SIZE / 2;
+            for (let i = 0; i < EAT_PARTICLE_COUNT; i++) {
+                particles.push({
+                    x: cx,
+                    y: cy,
+                    vx: (Math.random() - 0.5) * 5,
+                    vy: (Math.random() - 0.5) * 5,
+                    life: 280 + Math.random() * 120,
+                    maxLife: 400,
+                    size: 2 + Math.random() * 5,
+                    hue: Math.random() < 0.5 ? 40 + Math.random() * 30 : 200 + Math.random() * 60
+                });
+            }
+        }
+        function updateParticles() {
+            for (let i = particles.length - 1; i >= 0; i--) {
+                const p = particles[i];
+                p.x += p.vx;
+                p.y += p.vy;
+                p.life -= 16;
+                if (p.life <= 0) particles.splice(i, 1);
+            }
+        }
+
+        function showScorePop() {
+            const pop = document.createElement('div');
+            pop.className = 'score-pop';
+            pop.textContent = '+1';
+            scoreDisplay.appendChild(pop);
+            setTimeout(() => pop.remove(), 600);
+        }
+
+        function endGame() {
+            if (!gameRunning && gameOverFlag) return;
+            gameRunning = false;
+            gameOverFlag = true;
+            gameFrozen = true;
+            gamePaused = false;
+            gestureEnabled = false;
+            if (gameLoopId) { clearInterval(gameLoopId);
+                gameLoopId = null; }
+            if (freezeTimerId) { clearTimeout(freezeTimerId);
+                freezeTimerId = null; }
+            triggerCooldown = 0;
+            stopFrameProcessing();
+            updateControlButtons();
+            pauseCanvasOverlay.classList.add('hidden');
+
+            canvasContainer.classList.add('shake');
+            canvasContainer.classList.add('red-flash');
+            setTimeout(() => {
+                canvasContainer.classList.remove('shake');
+                canvasContainer.classList.remove('red-flash');
+            }, 600);
+
+            const durationSec = gameStartTime ? Math.floor((Date.now() - gameStartTime) / 1000) : 0;
+            const mins = Math.floor(durationSec / 60);
+            const secs = durationSec % 60;
+            const durationStr = String(mins).padStart(2, '0') + ':' + String(secs).padStart(2, '0');
+
+            const newHigh = saveGameData(score, difficulty || '未选择', durationStr);
+            updateHighScoreDisplay();
+
+            const diffLabel = difficulty === 'easy' ? '简单' : (difficulty === 'normal' ? '普通' : (difficulty || '未选择'));
+            goDetail.innerHTML = `
+                得分：<span>${score}</span> 🍎<br>
+                难度：<span>${diffLabel}</span><br>
+                游玩时长：<span>${durationStr}</span><br>
+                历史最高分：<span>${newHigh}</span>
+            `;
+            gameoverOverlay.classList.remove('hidden');
+            drawGame();
+        }
+
+        function togglePause() {
+            if (!gameRunning || gameOverFlag) return;
+            gamePaused = !gamePaused;
+            if (gamePaused) {
+                pauseBtn.innerHTML = '▶️ 继续游戏';
+                pauseBtn.classList.add('paused-state');
+                pauseCanvasOverlay.classList.remove('hidden');
+                lastTargetDir = null;
+                directionDebounceCount = 0;
+                targetDirection = null;
+                triggerCooldown = 0;
+            } else {
+                pauseBtn.innerHTML = '⏯️ 暂停游戏';
+                pauseBtn.classList.remove('paused-state');
+                pauseCanvasOverlay.classList.add('hidden');
+                startupIgnoreCounter = 3;
+            }
+        }
+
+        function showConfirmDialog() {
+            if (!gameRunning || gameOverFlag) return;
+            confirmDialog.classList.remove('hidden');
+        }
+
+        function hideConfirmDialog() {
+            confirmDialog.classList.add('hidden');
+        }
+
+        function confirmEndGame() {
+            hideConfirmDialog();
+            if (!gameRunning || gameOverFlag) return;
+            gameRunning = false;
+            gameOverFlag = true;
+            gameFrozen = true;
+            gamePaused = false;
+            gestureEnabled = false;
+            if (gameLoopId) { clearInterval(gameLoopId);
+                gameLoopId = null; }
+            if (freezeTimerId) { clearTimeout(freezeTimerId);
+                freezeTimerId = null; }
+            triggerCooldown = 0;
+            stopFrameProcessing();
+            updateControlButtons();
+            pauseCanvasOverlay.classList.add('hidden');
+            gameoverOverlay.classList.add('hidden');
+            difficultyOverlay.classList.remove('hidden');
+            startOverlay.classList.add('hidden');
+            statusDot.className = 'status-dot';
+            statusText.textContent = '等待选择难度';
+            difficultyBadge.style.display = 'none';
+        }
+
+        function updateControlButtons() {
+            const active = gameRunning && !gameOverFlag;
+            pauseBtn.disabled = !active;
+            manualEndBtn.disabled = !active;
+            if (!active) {
+                pauseBtn.innerHTML = '⏯️ 暂停游戏';
+                pauseBtn.classList.remove('paused-state');
+            }
+        }
+
+        function resetGame() {
+            if (gameLoopId) { clearInterval(gameLoopId);
+                gameLoopId = null; }
+            if (freezeTimerId) { clearTimeout(freezeTimerId);
+                freezeTimerId = null; }
+
+            sendInProgress = false;
+            lastSendTime = 0;
+
+            gameOverFlag = false;
+            gameRunning = true;
+            gameFrozen = true;
+            gamePaused = false;
+            gestureEnabled = false;
+            score = 0;
+            currentSpeed = (difficulty === 'easy') ? BASE_SPEED_EASY : BASE_SPEED_NORMAL;
+            gameStartTime = Date.now();
+            particles = [];
+
+            initSnake();
+            spawnFood();
+            updateScoreDisplay();
+            updateControlButtons();
+            updateHighScoreDisplay();
+
+            targetDirection = null;
+            lastTargetDir = null;
+            directionDebounceCount = 0;
+            triggerCooldown = 0;
+            startupIgnoreCounter = 3;
+
+            if (cameraReady && modelReady) {
+                startFrameProcessing();
+            }
+
+            freezeTimerId = setTimeout(() => {
+                gameFrozen = false;
+                gestureEnabled = true;
+                freezeTimerId = null;
+                startupIgnoreCounter = 3;
+                updateControlButtons();
+                console.log('🟢 游戏冻结解除，蛇开始移动，手势控制已启用');
+            }, GESTURE_START_DELAY);
+
+            pauseCanvasOverlay.classList.add('hidden');
+            gameoverOverlay.classList.add('hidden');
+            gameLoopId = setInterval(gameStep, currentSpeed);
+            console.log('🐍 游戏已重置，难度：' + difficulty + '，速度：' + currentSpeed + 'ms');
+        }
+
+        function gameStep() {
+            if (!gameRunning) return;
+
+            if (gameFrozen || gamePaused) {
+                drawGame();
+                updateParticles();
+                return;
+            }
+
+            if (startupIgnoreCounter > 0) {
+                startupIgnoreCounter--;
+            } else {
+                if (gestureEnabled && targetDirection) {
+                    if (!(targetDirection.dx === -direction.dx && targetDirection.dy === -direction.dy)) {
+                        nextDirection = targetDirection;
+                    }
+                    targetDirection = null;
+                }
+            }
+
+            if (!(nextDirection.dx === -direction.dx && nextDirection.dy === -direction.dy)) {
+                direction = { ...nextDirection };
+            }
+
+            const head = snake[0];
+            let newHead = { x: head.x + direction.dx, y: head.y + direction.dy };
+
+            if (difficulty === 'easy') {
+                if (newHead.x < 0) newHead.x = COLS - 1;
+                else if (newHead.x >= COLS) newHead.x = 0;
+                if (newHead.y < 0) newHead.y = ROWS - 1;
+                else if (newHead.y >= ROWS) newHead.y = 0;
+            } else {
+                if (newHead.x < 0 || newHead.x >= COLS || newHead.y < 0 || newHead.y >= ROWS) {
+                    endGame();
+                    return;
+                }
+            }
+
+            const willEat = (newHead.x === food.x && newHead.y === food.y);
+            let bodyToCheck;
+            if (willEat) {
+                bodyToCheck = snake.slice(2);
+            } else {
+                bodyToCheck = snake.slice(2, -1);
+            }
+            if (bodyToCheck.some(seg => seg.x === newHead.x && seg.y === newHead.y)) {
+                endGame();
+                return;
+            }
+
+            snake.unshift(newHead);
+            if (willEat) {
+                score++;
+                updateScoreDisplay();
+                showScorePop();
+                scoreDisplay.classList.remove('pulse');
+                void scoreDisplay.offsetWidth;
+                scoreDisplay.classList.add('pulse');
+                spawnEatParticles(newHead.x, newHead.y);
+                spawnFood();
+                if (score % 5 === 0) {
+                    const newSpeed = Math.max(80, currentSpeed - Math.floor(score / 5) * 10);
+                    clearInterval(gameLoopId);
+                    gameLoopId = setInterval(gameStep, newSpeed);
+                    currentSpeed = newSpeed;
+                }
+            } else {
+                snake.pop();
+            }
+            updateParticles();
+            drawGame();
+        }
+
+        function updateScoreDisplay() {
+            scoreDisplay.innerHTML = `🍎 得分：<strong>${score}</strong>`;
+        }
+
+        function drawGame() {
+            ctx.clearRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
+            ctx.fillStyle = '#0d1117';
+            ctx.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
+            ctx.strokeStyle = 'rgba(255,255,255,0.03)';
+            ctx.lineWidth = 1;
+            for (let x = 0; x <= CANVAS_WIDTH; x += CELL_SIZE) {
+                ctx.beginPath();
+                ctx.moveTo(x, 0);
+                ctx.lineTo(x, CANVAS_HEIGHT);
+                ctx.stroke();
+            }
+            for (let y = 0; y <= CANVAS_HEIGHT; y += CELL_SIZE) {
+                ctx.beginPath();
+                ctx.moveTo(0, y);
+                ctx.lineTo(CANVAS_WIDTH, y);
+                ctx.stroke();
+            }
+
+            const fcx = food.x * CELL_SIZE + CELL_SIZE / 2;
+            const fcy = food.y * CELL_SIZE + CELL_SIZE / 2;
+            const glow = ctx.createRadialGradient(fcx, fcy, CELL_SIZE * 0.3, fcx, fcy, CELL_SIZE * 1.2);
+            glow.addColorStop(0, 'rgba(255,80,80,0.7)');
+            glow.addColorStop(0.5, 'rgba(255,50,50,0.25)');
+            glow.addColorStop(1, 'rgba(255,0,0,0)');
+            ctx.fillStyle = glow;
+            ctx.beginPath();
+            ctx.arc(fcx, fcy, CELL_SIZE * 1.2, 0, Math.PI * 2);
+            ctx.fill();
+            const foodGrad = ctx.createRadialGradient(fcx - 2, fcy - 2, CELL_SIZE * 0.1, fcx, fcy, CELL_SIZE * 0.55);
+            foodGrad.addColorStop(0, '#ff6666');
+            foodGrad.addColorStop(0.7, '#e03030');
+            foodGrad.addColorStop(1, '#b01010');
+            ctx.fillStyle = foodGrad;
+            ctx.beginPath();
+            ctx.arc(fcx, fcy, CELL_SIZE * 0.5, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.fillStyle = 'rgba(255,255,255,0.5)';
+            ctx.beginPath();
+            ctx.arc(fcx - 3, fcy - 4, CELL_SIZE * 0.15, 0, Math.PI * 2);
+            ctx.fill();
+
+            snake.forEach((seg, idx) => {
+                const sx = seg.x * CELL_SIZE;
+                const sy = seg.y * CELL_SIZE;
+                const pad = 1;
+                const r = 5;
+                if (idx === 0) {
+                    ctx.fillStyle = '#5fff5f';
+                    ctx.shadowColor = 'rgba(100,255,100,0.7)';
+                    ctx.shadowBlur = 8;
+                    roundRect(sx + pad - 1, sy + pad - 1, CELL_SIZE - 2 * pad + 2, CELL_SIZE - 2 * pad + 2, r + 1);
+                    ctx.fill();
+                    ctx.shadowBlur = 0;
+                    ctx.fillStyle = 'rgba(255,255,255,0.35)';
+                    ctx.beginPath();
+                    ctx.arc(sx + CELL_SIZE * 0.35, sy + CELL_SIZE * 0.35, CELL_SIZE * 0.18, 0, Math.PI * 2);
+                    ctx.fill();
+                    const eox = direction.dx * 4;
+                    const eoy = direction.dy * 4;
+                    ctx.fillStyle = '#fff';
+                    ctx.beginPath();
+                    ctx.arc(sx + CELL_SIZE * 0.55 + eox, sy + CELL_SIZE * 0.3 + eoy, CELL_SIZE * 0.2, 0, Math.PI * 2);
+                    ctx.fill();
+                    ctx.fillStyle = '#111';
+                    ctx.beginPath();
+                    ctx.arc(sx + CELL_SIZE * 0.58 + eox, sy + CELL_SIZE * 0.28 + eoy, CELL_SIZE * 0.1, 0, Math.PI * 2);
+                    ctx.fill();
+                } else {
+                    const t = idx / Math.max(snake.length - 1, 1);
+                    const rr = Math.floor(40 + t * 20);
+                    const gg = Math.floor(180 - t * 60);
+                    const bb = Math.floor(50 + t * 15);
+                    ctx.fillStyle = `rgb(${rr},${gg},${bb})`;
+                    ctx.shadowColor = 'rgba(60,180,60,0.3)';
+                    ctx.shadowBlur = 3;
+                    roundRect(sx + pad, sy + pad, CELL_SIZE - 2 * pad, CELL_SIZE - 2 * pad, r);
+                    ctx.fill();
+                    ctx.shadowBlur = 0;
+                }
+            });
+
+            particles.forEach(p => {
+                const alpha = p.life / p.maxLife;
+                ctx.fillStyle = `hsla(${p.hue}, 90%, 55%, ${alpha})`;
+                ctx.beginPath();
+                ctx.arc(p.x, p.y, p.size * alpha, 0, Math.PI * 2);
+                ctx.fill();
+            });
+
+            ctx.strokeStyle = 'rgba(255,255,255,0.08)';
+            ctx.lineWidth = 2;
+            ctx.strokeRect(1, 1, CANVAS_WIDTH - 2, CANVAS_HEIGHT - 2);
+        }
+
+        function roundRect(x, y, w, h, r) {
+            ctx.beginPath();
+            ctx.moveTo(x + r, y);
+            ctx.lineTo(x + w - r, y);
+            ctx.arcTo(x + w, y, x + w, y + r, r);
+            ctx.lineTo(x + w, y + h - r);
+            ctx.arcTo(x + w, y + h, x + w - r, y + h, r);
+            ctx.lineTo(x + r, y + h);
+            ctx.arcTo(x, y + h, x, y + h - r, r);
+            ctx.lineTo(x, y + r);
+            ctx.arcTo(x, y, x + r, y, r);
+            ctx.closePath();
+        }
+
+        // ==================== 骨架画布绘制 ====================
+        function drawIndexFingerOnly(landmarks) {
+            const w = skeletonCanvas.width;
+            const h = skeletonCanvas.height;
+            skCtx.clearRect(0, 0, w, h);
+
+            drawMarkersOnSkeleton();
+
+            if (!landmarks) return;
+
+            const tip = landmarks[8];
+            if (!tip) return;
+            const px = tip.x * w;
+            const py = tip.y * h;
+
+            const glowGrad = skCtx.createRadialGradient(px, py, 2, px, py, 16);
+            glowGrad.addColorStop(0, 'rgba(255, 50, 50, 0.95)');
+            glowGrad.addColorStop(0.4, 'rgba(255, 30, 30, 0.55)');
+            glowGrad.addColorStop(1, 'rgba(255, 0, 0, 0)');
+            skCtx.fillStyle = glowGrad;
+            skCtx.beginPath();
+            skCtx.arc(px, py, 16, 0, Math.PI * 2);
+            skCtx.fill();
+
+            skCtx.fillStyle = '#ff2222';
+            skCtx.beginPath();
+            skCtx.arc(px, py, 6, 0, Math.PI * 2);
+            skCtx.fill();
+
+            skCtx.strokeStyle = '#ffffff';
+            skCtx.lineWidth = 2;
+            skCtx.stroke();
+
+            skCtx.fillStyle = 'rgba(255,255,255,0.8)';
+            skCtx.beginPath();
+            skCtx.arc(px - 2, py - 2, 2.5, 0, Math.PI * 2);
+            skCtx.fill();
+        }
+
+        function drawMarkersOnSkeleton() {
+            const colorMap = {
+                '上': [78, 255, 78],
+                '下': [78, 142, 255],
+                '左': [255, 232, 78],
+                '右': [255, 107, 78]
+            };
+            MARKERS.forEach(marker => {
+                const px = marker.x * skeletonCanvas.width;
+                const py = marker.y * skeletonCanvas.height;
+                const [r, g, b] = colorMap[marker.label];
+                const glowGrad = skCtx.createRadialGradient(px, py, 2, px, py, 24);
+                glowGrad.addColorStop(0, `rgba(${r},${g},${b},0.85)`);
+                glowGrad.addColorStop(0.5, `rgba(${r},${g},${b},0.35)`);
+                glowGrad.addColorStop(1, 'rgba(0,0,0,0)');
+                skCtx.fillStyle = glowGrad;
+                skCtx.beginPath();
+                skCtx.arc(px, py, 24, 0, Math.PI * 2);
+                skCtx.fill();
+                skCtx.fillStyle = `rgb(${r},${g},${b})`;
+                skCtx.beginPath();
+                skCtx.arc(px, py, 10, 0, Math.PI * 2);
+                skCtx.fill();
+                skCtx.strokeStyle = '#ffffff';
+                skCtx.lineWidth = 2.2;
+                skCtx.stroke();
+                skCtx.fillStyle = 'rgba(255,255,255,0.7)';
+                skCtx.beginPath();
+                skCtx.arc(px - 2, py - 2, 3, 0, Math.PI * 2);
+                skCtx.fill();
+            });
+        }
+
+        function getDirectionFromMarkers(fingerX, fingerY) {
+            let bestMarker = null;
+            let bestDist = Infinity;
+            MARKERS.forEach(marker => {
+                const dist = Math.sqrt((fingerX - marker.x) ** 2 + (fingerY - marker.y) ** 2);
+                if (dist < bestDist) {
+                    bestDist = dist;
+                    bestMarker = marker;
+                }
+            });
+            if (bestDist < MARKER_THRESHOLD && bestMarker) {
+                return bestMarker.dir;
+            }
+            return null;
+        }
+
+        // ==================== MediaPipe Hands ====================
+        if (typeof window.Hands === 'undefined') {
+            loadingText.textContent = '手势库加载失败，请刷新重试';
+            statusDot.className = 'status-dot warning';
+            statusText.textContent = '初始化失败';
+            startBtn.disabled = true;
+        }
+
+        const hands = new window.Hands({
+            locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4.1675469240/${file}`
+        });
+        hands.setOptions({
+            maxNumHands: 1,
+            modelComplexity: 1,
+            minDetectionConfidence: 0.6,
+            minTrackingConfidence: 0.4
+        });
+
+        hands.onResults((results) => {
+            if (results.multiHandLandmarks && results.multiHandLandmarks.length > 0) {
+                const landmarks = results.multiHandLandmarks[0];
+                const handedness = results.multiHandedness ? results.multiHandedness[0] : null;
+                drawIndexFingerOnly(landmarks);
+                const tip = landmarks[8];
+                if (tip) {
+                    indexTipX = tip.x;
+                    indexTipY = tip.y;
+                    handDetected = true;
+                    statusDot.className = 'status-dot active';
+                    statusText.textContent = '食指追踪中';
+
+                    if (triggerCooldown > 0) {
+                        triggerCooldown--;
+                    }
+
+                    if (!gestureEnabled) return;
+                    if (gameFrozen || gamePaused) return;
+                    if (startupIgnoreCounter > 0) return;
+                    if (triggerCooldown > 0) return;
+
+                    const dir = getDirectionFromMarkers(tip.x, tip.y);
+                    if (dir) {
+                        if (dir.dx === -direction.dx && dir.dy === -direction.dy) return;
+
+                        if (lastTargetDir && dir.dx === lastTargetDir.dx && dir.dy === lastTargetDir.dy) {
+                            directionDebounceCount++;
+                        } else {
+                            lastTargetDir = dir;
+                            directionDebounceCount = 1;
+                        }
+                        if (directionDebounceCount >= 2) {
+                            targetDirection = dir;
+                            directionDebounceCount = 0;
+                            lastTargetDir = null;
+                            triggerCooldown = TRIGGER_COOLDOWN_FRAMES;
+                        }
+                    } else {
+                        lastTargetDir = null;
+                        directionDebounceCount = 0;
+                        triggerCooldown = 0;
+                    }
+                } else {
+                    handDetected = false;
+                    statusDot.className = 'status-dot warning';
+                    statusText.textContent = '未检测到食指';
+                    lastTargetDir = null;
+                    directionDebounceCount = 0;
+                    triggerCooldown = 0;
+                }
+            } else {
+                if (handDetected) {
+                    handDetected = false;
+                    statusDot.className = 'status-dot warning';
+                    statusText.textContent = '未检测到手';
+                }
+                lastTargetDir = null;
+                directionDebounceCount = 0;
+                triggerCooldown = 0;
+                drawIndexFingerOnly(null);
+            }
+        });
+
+        // ==================== 摄像头与模型 ====================
+        async function initCamera() {
+            if (cameraReady) return true;
+            try {
+                const stream = await navigator.mediaDevices.getUserMedia({
+                    video: { width: { ideal: 640 }, height: { ideal: 480 }, facingMode: 'user' },
+                    audio: false
+                });
+                camVideo.srcObject = stream;
+                await new Promise((resolve, reject) => {
+                    camVideo.onloadedmetadata = () => {
+                        camVideo.play().then(resolve).catch(reject);
+                    };
+                    setTimeout(() => reject(new Error('视频元数据加载超时')), 3000);
+                });
+                cameraReady = true;
+                return true;
+            } catch (err) {
+                console.warn('摄像头错误:', err.message);
+                cameraReady = false;
+                statusDot.className = 'status-dot warning';
+                statusText.textContent = '摄像头不可用，仅键盘模式';
+                drawIndexFingerOnly(null);
+                return false;
+            }
+        }
+
+        async function initModel() {
+            if (modelReady) return true;
+            try {
+                await hands.initialize();
+                modelReady = true;
+                console.log('✅ 手势模型就绪');
+                return true;
+            } catch (err) {
+                console.warn('手势模型加载失败:', err.message);
+                modelReady = false;
+                return false;
+            }
+        }
+
+        let frameTimer = null;
+        let sendInProgress = false;
+        let lastSendTime = 0;
+        const SEND_INTERVAL_MS = 50;
+
+        function startFrameProcessing() {
+            if (frameProcessing) return;
+            if (!cameraReady || !modelReady) return;
+            frameProcessing = true;
+            sendInProgress = false;
+            lastSendTime = 0;
+
+            function processFrame(timestamp) {
+                if (!frameProcessing) return;
+                frameTimer = requestAnimationFrame(processFrame);
+
+                if (timestamp - lastSendTime < SEND_INTERVAL_MS) return;
+                if (sendInProgress) return;
+                if (camVideo.readyState < 2) return;
+
+                lastSendTime = timestamp;
+                sendInProgress = true;
+                hands.send({ image: camVideo })
+                    .then(() => { sendInProgress = false; })
+                    .catch(() => { sendInProgress = false; });
+            }
+            frameTimer = requestAnimationFrame(processFrame);
+        }
+
+        function stopFrameProcessing() {
+            frameProcessing = false;
+            sendInProgress = false;
+            lastSendTime = 0;
+            if (frameTimer) {
+                cancelAnimationFrame(frameTimer);
+                frameTimer = null;
+            }
+        }
+
+        // ==================== 难度选择 ====================
+        function selectDifficulty(level) {
+            difficulty = level;
+            difficultyOverlay.classList.add('hidden');
+            startOverlay.classList.remove('hidden');
+            difficultyBadge.style.display = 'inline-block';
+            if (level === 'easy') {
+                difficultyBadge.textContent = '简单';
+                difficultyBadge.className = 'difficulty-badge easy-badge';
+            } else {
+                difficultyBadge.textContent = '普通';
+                difficultyBadge.className = 'difficulty-badge normal-badge';
+            }
+            startBtn.disabled = false;
+            loadingText.textContent = '';
+            updateHighScoreDisplay();
+            console.log('🎯 难度已选择：' + level);
+        }
+
+        btnEasy.addEventListener('click', () => selectDifficulty('easy'));
+        btnNormal.addEventListener('click', () => selectDifficulty('normal'));
+
+        // ==================== 开始按钮 ====================
+        async function onStartClick() {
+            startBtn.disabled = true;
+            loadingText.textContent = '正在加载手势模型与摄像头...';
+            statusDot.className = 'status-dot warning';
+            statusText.textContent = '初始化中';
+
+            const results = await Promise.allSettled([initModel(), initCamera()]);
+            const modelOk = results[0].status === 'fulfilled' && results[0].value;
+            const cameraOk = results[1].status === 'fulfilled' && results[1].value;
+            modelReady = modelOk;
+            cameraReady = cameraOk;
+
+            let msg = '';
+            if (modelOk && cameraOk) {
+                statusDot.className = 'status-dot active';
+                statusText.textContent = '食指追踪中';
+                msg = '初始化完成，游戏开始！';
+            } else if (modelOk && !cameraOk) {
+                statusDot.className = 'status-dot warning';
+                statusText.textContent = '摄像头不可用，仅键盘模式';
+                msg = '摄像头未就绪，使用键盘控制';
+            } else if (!modelOk && cameraOk) {
+                statusDot.className = 'status-dot warning';
+                statusText.textContent = '手势模型加载失败，仅键盘模式';
+                msg = '模型加载失败，使用键盘控制';
+            } else {
+                statusDot.className = 'status-dot warning';
+                statusText.textContent = '仅键盘模式';
+                msg = '手势不可用，使用键盘控制';
+            }
+            loadingText.textContent = msg;
+
+            setTimeout(() => {
+                startOverlay.classList.add('hidden');
+                if (cameraReady && modelReady) {
+                    startFrameProcessing();
+                }
+                resetGame();
+            }, 800);
+        }
+
+        startBtn.addEventListener('click', onStartClick);
+
+        // ==================== 控制按钮事件 ====================
+        pauseBtn.addEventListener('click', togglePause);
+        manualEndBtn.addEventListener('click', showConfirmDialog);
+        confirmYesBtn.addEventListener('click', confirmEndGame);
+        confirmNoBtn.addEventListener('click', hideConfirmDialog);
+        confirmDialog.addEventListener('click', (e) => {
+            if (e.target === confirmDialog) hideConfirmDialog();
+        });
+
+        // ==================== 结算弹窗按钮事件 ====================
+        goRetryBtn.addEventListener('click', () => {
+            gameoverOverlay.classList.add('hidden');
+            resetGame();
+        });
+        goBackBtn.addEventListener('click', () => {
+            gameoverOverlay.classList.add('hidden');
+            difficultyOverlay.classList.remove('hidden');
+            startOverlay.classList.add('hidden');
+            statusDot.className = 'status-dot';
+            statusText.textContent = '等待选择难度';
+            difficultyBadge.style.display = 'none';
+            updateControlButtons();
+            updateHighScoreDisplay();
+        });
+
+        // ==================== 键盘备用 ====================
+        function handleKeyDown(e) {
+            if (e.code === 'Space' || e.key === ' ') {
+                e.preventDefault();
+                return;
+            }
+            if (!gameRunning || gameFrozen || gamePaused) return;
+
+            switch (e.key) {
+                case 'ArrowRight':
+                case 'Right':
+                    e.preventDefault();
+                    if (direction.dx !== -1) nextDirection = { dx: 1, dy: 0 };
+                    resetGestureState();
+                    break;
+                case 'ArrowLeft':
+                case 'Left':
+                    e.preventDefault();
+                    if (direction.dx !== 1) nextDirection = { dx: -1, dy: 0 };
+                    resetGestureState();
+                    break;
+                case 'ArrowUp':
+                case 'Up':
+                    e.preventDefault();
+                    if (direction.dy !== 1) nextDirection = { dx: 0, dy: -1 };
+                    resetGestureState();
+                    break;
+                case 'ArrowDown':
+                case 'Down':
+                    e.preventDefault();
+                    if (direction.dy !== -1) nextDirection = { dx: 0, dy: 1 };
+                    resetGestureState();
+                    break;
+                default:
+                    break;
+            }
+        }
+
+        function resetGestureState() {
+            lastTargetDir = null;
+            directionDebounceCount = 0;
+            targetDirection = null;
+            triggerCooldown = 0;
+        }
+
+        window.addEventListener('keydown', handleKeyDown);
+        window.addEventListener('keyup', (e) => {
+            if (['ArrowRight', 'ArrowLeft', 'ArrowUp', 'ArrowDown', 'Right', 'Left', 'Up', 'Down'].includes(e
+                    .key)) {
+                e.preventDefault();
+            }
+        });
+
+        // ==================== 初始冻结画面 ====================
+        function drawFrozenScreen() {
+            ctx.fillStyle = '#0d1117';
+            ctx.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
+            ctx.fillStyle = '#fff';
+            ctx.font = '20px "Segoe UI","PingFang SC","Microsoft YaHei",sans-serif';
+            ctx.textAlign = 'center';
+            ctx.fillText('请先选择难度', CANVAS_WIDTH / 2, CANVAS_HEIGHT / 2);
+            ctx.textAlign = 'start';
+        }
+
+        initSnake();
+        spawnFood();
+        drawFrozenScreen();
+        difficultyOverlay.classList.remove('hidden');
+        startOverlay.classList.add('hidden');
+        gameoverOverlay.classList.add('hidden');
+        statusDot.className = 'status-dot';
+        statusText.textContent = '等待选择难度';
+        drawIndexFingerOnly(null);
+        updateHighScoreDisplay();
+
+        window.addEventListener('beforeunload', () => {
+            stopFrameProcessing();
+            if (gameLoopId) clearInterval(gameLoopId);
+            if (freezeTimerId) clearTimeout(freezeTimerId);
+            if (camVideo.srcObject) {
+                camVideo.srcObject.getTracks().forEach(t => t.stop());
+            }
+        });
+
+        console.log('🟢 手势贪吃蛇已就绪，请选择难度');
+    </script>
+</body>
+</html>
